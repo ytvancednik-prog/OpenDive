@@ -1,0 +1,218 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.example.model.MarkKind
+import com.example.model.OverlayMark
+import com.example.model.OverlayPalette
+import com.example.ui.theme.AmberAct
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+@Composable
+fun AnnotationOverlayCanvas(
+    marks: List<OverlayMark>,
+    palette: OverlayPalette,
+    modifier: Modifier = Modifier,
+) {
+    if (marks.isEmpty()) return
+
+    val defaultAccent = Color(palette.accentHex)
+    val noteBg = Color(palette.backgroundHex)
+    val noteText = Color(palette.textHex)
+
+    val transition = rememberInfiniteTransition(label = "marks_anim")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1250, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulse_ring",
+    )
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val hPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val now = System.currentTimeMillis()
+            marks.forEach { mark ->
+                val remainingMs = (mark.expiresAtMs - now).coerceAtLeast(0L)
+                val fadeAlpha = (remainingMs / 1200f).coerceIn(0f, 1f)
+                val accent = (mark.colorHex?.let { Color(it) } ?: defaultAccent).copy(alpha = fadeAlpha)
+                val cx = (mark.x / 1000f) * size.width
+                val cy = (mark.y / 1000f) * size.height
+
+                when (mark.kind) {
+                    MarkKind.PULSE_RING -> {
+                        val baseR = 26f
+                        val ringR = baseR + pulse * 38f
+                        drawCircle(
+                            color = accent.copy(alpha = (1f - pulse) * 0.72f * fadeAlpha),
+                            radius = ringR,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 4f),
+                        )
+                        drawCircle(
+                            color = accent,
+                            radius = baseR * 0.75f,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 5f),
+                        )
+                        drawCircle(
+                            color = accent.copy(alpha = 0.25f * fadeAlpha),
+                            radius = baseR * 0.75f,
+                            center = Offset(cx, cy),
+                        )
+                    }
+
+                    MarkKind.ACTION_RIPPLE -> {
+                        val rippleColor = AmberAct.copy(alpha = fadeAlpha)
+                        val age = ((now - mark.createdAtMs).coerceAtLeast(0L) / 1400f).coerceIn(0f, 1f)
+                        drawCircle(
+                            color = rippleColor.copy(alpha = (1f - age) * 0.85f),
+                            radius = 18f + age * 78f,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 5f),
+                        )
+                        drawCircle(
+                            color = rippleColor.copy(alpha = (1f - age) * 0.35f),
+                            radius = 10f + age * 36f,
+                            center = Offset(cx, cy),
+                        )
+                    }
+
+                    MarkKind.HIGHLIGHT_BOX -> {
+                        val bw = (mark.width / 1000f) * size.width
+                        val bh = (mark.height / 1000f) * size.height
+                        val tl = Offset(cx - bw / 2f, cy - bh / 2f)
+                        drawRoundRect(
+                            color = accent.copy(alpha = 0.14f * fadeAlpha),
+                            topLeft = tl,
+                            size = Size(bw, bh),
+                            cornerRadius = CornerRadius(24f, 24f),
+                        )
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = tl,
+                            size = Size(bw, bh),
+                            cornerRadius = CornerRadius(24f, 24f),
+                            style = Stroke(
+                                width = 4.5f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 10f), phase = pulse * 28f),
+                            ),
+                        )
+                    }
+
+                    MarkKind.DIRECTIONAL_ARROW -> {
+                        val ex = (mark.x2 / 1000f) * size.width
+                        val ey = (mark.y2 / 1000f) * size.height
+                        drawLine(
+                            color = accent,
+                            start = Offset(cx, cy),
+                            end = Offset(ex, ey),
+                            strokeWidth = 6f,
+                            cap = StrokeCap.Round,
+                        )
+                        val angle = atan2((ey - cy).toDouble(), (ex - cx).toDouble())
+                        val headLen = 28f
+                        val arrowPath = Path().apply {
+                            moveTo(ex, ey)
+                            lineTo(
+                                (ex - headLen * cos(angle - 0.5)).toFloat(),
+                                (ey - headLen * sin(angle - 0.5)).toFloat(),
+                            )
+                            moveTo(ex, ey)
+                            lineTo(
+                                (ex - headLen * cos(angle + 0.5)).toFloat(),
+                                (ey - headLen * sin(angle + 0.5)).toFloat(),
+                            )
+                        }
+                        drawPath(arrowPath, color = accent, style = Stroke(width = 6f, cap = StrokeCap.Round))
+                    }
+
+                    MarkKind.POINTER_BEACON -> {
+                        drawCircle(
+                            color = accent.copy(alpha = (1f - pulse) * 0.6f * fadeAlpha),
+                            radius = 18f + pulse * 44f,
+                            center = Offset(cx, cy),
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = fadeAlpha),
+                            radius = 10f,
+                            center = Offset(cx, cy),
+                        )
+                        drawCircle(
+                            color = accent,
+                            radius = 10f,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 4f),
+                        )
+                    }
+
+                    MarkKind.NOTE_CARD -> Unit
+                }
+            }
+        }
+
+        // Render floating glass note cards & labeled callouts cleanly inside screen bounds
+        marks.filter { it.label.isNotBlank() && it.kind != MarkKind.ACTION_RIPPLE }.forEach { mark ->
+            val targetX = ((mark.x / 1000f) * wPx).roundToInt()
+            val targetY = ((mark.y / 1000f) * hPx).roundToInt()
+            val offsetY = if (mark.kind == MarkKind.HIGHLIGHT_BOX) {
+                (targetY - ((mark.height / 2000f) * hPx).roundToInt() - 62).coerceAtLeast(16)
+            } else {
+                (targetY + 26).coerceIn(16, (hPx - 110).roundToInt().coerceAtLeast(16))
+            }
+            val offsetX = (targetX - 180).coerceIn(16, (wPx - 360).roundToInt().coerceAtLeast(16))
+
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(offsetX, offsetY) }
+                    .widthIn(max = 220.dp)
+                    .background(noteBg, RoundedCornerShape(14.dp))
+                    .border(1.dp, defaultAccent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = mark.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = noteText,
+                )
+            }
+        }
+    }
+}

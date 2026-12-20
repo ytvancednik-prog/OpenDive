@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Opendive</string>
+    <string name="accessibility_service_description">Allows Opendive to perform user-approved taps, swipes, scrolling, and text entry during Act Mode, and detect physical user touches to immediately pause and yield control. Screen frames and audio are never saved to disk.</string>
+    <string name="notif_channel_session">Opendive Active Session</string>
+    <string name="notif_channel_session_desc">Persistent controls while Opendive is watching or guiding your screen.</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_toggle_dock">Show / Hide Dock</string>
+    <string name="cd_voice_orb">Opendive status orb</string>
+    <string name="cd_close_dock">Hide floating dock</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_mic_toggle">Toggle microphone listening</string>
+    <string name="cd_clear_marks">Clear on-screen marks</string>
+    <string name="cd_send_prompt">Send command</string>
+</resources>

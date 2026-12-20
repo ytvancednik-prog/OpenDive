@@ -1,0 +1,6 @@
+{
+  "name": "Opendive",
+  "description": "Obsidian glassmorphic Android overlay assistant powered by built-in Gemini AI for live screen watching, Teach guidance annotations, and supervised Act automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
