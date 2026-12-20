@@ -1,7 +1,10 @@
 package com.example.voice
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,7 +14,9 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.model.VoicePreset
+import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.UUID
 
@@ -24,8 +29,10 @@ class VoiceIoManager(
     private val onFinalTranscript: (String) -> Unit,
     private val onListeningStateChanged: (Boolean) -> Unit,
     private val onError: (String) -> Unit,
+    private val onRequestSystemVoiceDialog: () -> Unit = {},
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var activityRef: WeakReference<Activity>? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isTtsReady = false
@@ -36,32 +43,43 @@ class VoiceIoManager(
         initTts()
     }
 
+    fun attachActivity(activity: Activity?) {
+        activityRef = activity?.let { WeakReference(it) }
+    }
+
     private fun initTts() {
         try {
             tts = TextToSpeech(context.applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    tts?.language = Locale.getDefault()
-                    applyPreset(currentPreset)
-                    isTtsReady = true
-                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {}
-                        override fun onDone(utteranceId: String?) {}
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {}
-                    })
-                } else {
-                    Log.w(TAG, "TTS initialization returned status $status")
+                try {
+                    if (status == TextToSpeech.SUCCESS) {
+                        tts?.language = Locale.getDefault()
+                        applyPreset(currentPreset)
+                        isTtsReady = true
+                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) {}
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {}
+                        })
+                    } else {
+                        Log.w(TAG, "TTS initialization returned status $status")
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "TTS setup error", t)
                 }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Unable to initialize TTS", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Unable to initialize TTS", t)
         }
     }
 
     fun applyPreset(preset: VoicePreset) {
         currentPreset = preset
-        tts?.setPitch(preset.pitch)
-        tts?.setSpeechRate(preset.rate)
+        try {
+            tts?.setPitch(preset.pitch)
+            tts?.setSpeechRate(preset.rate)
+        } catch (_: Throwable) {
+        }
     }
 
     fun speak(text: String, enabled: Boolean) {
@@ -71,8 +89,8 @@ class VoiceIoManager(
                 tts?.setPitch(currentPreset.pitch)
                 tts?.setSpeechRate(currentPreset.rate)
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
-            } catch (e: Exception) {
-                Log.e(TAG, "TTS speak failed", e)
+            } catch (t: Throwable) {
+                Log.e(TAG, "TTS speak failed", t)
             }
         }
     }
@@ -84,21 +102,45 @@ class VoiceIoManager(
                 if (tts?.isSpeaking == true) {
                     tts?.stop()
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
 
     fun startListening() {
         mainHandler.post {
-            stopSpeaking()
-            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                onError("Voice recognition service is unavailable on this device. Use the inline text bar.")
-                return@post
-            }
             try {
+                stopSpeaking()
+                val hasPermission = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasPermission) {
+                    onListeningStateChanged(false)
+                    onError("Microphone permission required.")
+                    return@post
+                }
+
+                // Prefer active Activity context on OEM ROMs where background/applicationContext binding crashes.
+                val activeActivity = activityRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+                val recognizerContext: Context = activeActivity ?: context.applicationContext
+
+                val isAvailable = try {
+                    SpeechRecognizer.isRecognitionAvailable(recognizerContext)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "isRecognitionAvailable threw", t)
+                    false
+                }
+
+                if (!isAvailable) {
+                    Log.w(TAG, "Inline SpeechRecognizer unavailable; requesting system voice dialog fallback.")
+                    onListeningStateChanged(false)
+                    onRequestSystemVoiceDialog()
+                    return@post
+                }
+
                 destroyRecognizerLocked()
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(recognizerContext)
                 speechRecognizer = recognizer
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
@@ -125,15 +167,23 @@ class VoiceIoManager(
                         isListening = false
                         onListeningStateChanged(false)
                         onRmsChanged(0f)
-                        val msg = when (error) {
-                            SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
-                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during voice capture."
-                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
-                            else -> "Voice input paused (code $error)."
-                        }
-                        if (msg.isNotEmpty()) {
-                            onError(msg)
+                        when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH,
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Unit
+
+                            SpeechRecognizer.ERROR_CLIENT,
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                            SpeechRecognizer.ERROR_SERVER -> {
+                                Log.w(TAG, "Inline SpeechRecognizer error=$error; offering system fallback.")
+                                onRequestSystemVoiceDialog()
+                            }
+
+                            SpeechRecognizer.ERROR_AUDIO -> onError("Audio recording error. Check if another app uses mic.")
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onError("Microphone permission required.")
+                            SpeechRecognizer.ERROR_NETWORK,
+                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> onError("Network needed for voice recognition.")
+
+                            else -> onError("Voice paused (code $error). Try typing or tap Mic again.")
                         }
                     }
 
@@ -141,19 +191,27 @@ class VoiceIoManager(
                         isListening = false
                         onListeningStateChanged(false)
                         onRmsChanged(0f)
-                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull()
-                            .orEmpty()
-                            .trim()
+                        val text = try {
+                            results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()
+                                .orEmpty()
+                                .trim()
+                        } catch (_: Throwable) {
+                            ""
+                        }
                         if (text.isNotEmpty()) {
                             onFinalTranscript(text)
                         }
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
-                        val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull()
-                            .orEmpty()
+                        val text = try {
+                            partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()
+                                .orEmpty()
+                        } catch (_: Throwable) {
+                            ""
+                        }
                         if (text.isNotEmpty()) {
                             onPartialTranscript(text)
                         }
@@ -166,14 +224,19 @@ class VoiceIoManager(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
                 }
+                isListening = true
+                onListeningStateChanged(true)
                 recognizer.startListening(intent)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to start SpeechRecognizer", e)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Safe-caught SpeechRecognizer crash; trying system fallback", t)
+                destroyRecognizerLocked()
                 isListening = false
                 onListeningStateChanged(false)
-                onError(e.localizedMessage ?: "Could not start voice listening.")
+                onRmsChanged(0f)
+                onRequestSystemVoiceDialog()
             }
         }
     }
@@ -182,7 +245,7 @@ class VoiceIoManager(
         mainHandler.post {
             try {
                 speechRecognizer?.stopListening()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
             destroyRecognizerLocked()
             isListening = false
@@ -193,8 +256,12 @@ class VoiceIoManager(
 
     private fun destroyRecognizerLocked() {
         try {
+            speechRecognizer?.cancel()
+        } catch (_: Throwable) {
+        }
+        try {
             speechRecognizer?.destroy()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         speechRecognizer = null
     }
@@ -205,10 +272,11 @@ class VoiceIoManager(
             try {
                 tts?.stop()
                 tts?.shutdown()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
             tts = null
             isTtsReady = false
+            activityRef = null
         }
     }
 }

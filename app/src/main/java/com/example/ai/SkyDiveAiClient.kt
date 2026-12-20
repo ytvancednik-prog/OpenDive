@@ -1,7 +1,9 @@
 package com.example.ai
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.ensureFirebaseInitialized
 import com.example.model.AgentMode
 import com.example.model.AiDecision
 import com.example.model.AppSettings
@@ -48,7 +50,15 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
-class SkyDiveAiClient {
+class SkyDiveAiClient(private val appContext: Context) {
+
+    private fun aiInstance() = run {
+        val app = ensureFirebaseInitialized(appContext)
+            ?: throw IllegalStateException(
+                "Firebase is still starting up. Please reopen Opendive and try again."
+            )
+        Firebase.ai(app = app)
+    }
 
     private val decisionSchema = Schema.obj(
         properties = mapOf(
@@ -143,7 +153,7 @@ class SkyDiveAiClient {
         overrideThinking: ThinkingOption? = null,
     ): GenerativeModel {
         val level = (overrideThinking ?: settings.effectiveThinkingFor(modelOption)).toSdkLevel(modelOption)
-        return Firebase.ai.generativeModel(
+        return aiInstance().generativeModel(
             modelName = modelOption.id,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
@@ -158,7 +168,7 @@ class SkyDiveAiClient {
     }
 
     private fun createPingModel(modelOption: ModelOption, thinking: ThinkingOption): GenerativeModel =
-        Firebase.ai.generativeModel(
+        aiInstance().generativeModel(
             modelName = modelOption.id,
             generationConfig = generationConfig {
                 maxOutputTokens = 64

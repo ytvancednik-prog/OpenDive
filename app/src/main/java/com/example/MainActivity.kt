@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         controller = SkyDiveSessionController.getInstance(this)
+        controller.attachActivity(this)
 
         setContent {
             val state by controller.state.collectAsStateWithLifecycle()
@@ -90,6 +92,38 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.StartActivityForResult()
             ) {
                 controller.refreshPermissions()
+            }
+
+            val systemVoiceFallbackLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                if (result.resultCode == RESULT_OK) {
+                    val text = result.data
+                        ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    if (text.isNotBlank()) {
+                        controller.handleSystemVoiceResult(text)
+                    }
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                controller.setSystemVoiceFallbackHandler {
+                    try {
+                        val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                            )
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Opendive…")
+                        }
+                        systemVoiceFallbackLauncher.launch(voiceIntent)
+                    } catch (_: Throwable) {
+                        controller.showToast("Voice input unavailable — use the text box below")
+                        controller.toggleTextInput()
+                    }
+                }
             }
 
             LaunchedEffect(Unit) {
@@ -159,6 +193,7 @@ class MainActivity : ComponentActivity() {
                         screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
                     },
                     onTriggerSandboxDemo = controller::triggerSandboxDemo,
+                    onToggleCursor = controller::toggleCursor,
                     onAllowSafety = controller::allowPendingSafetyAction,
                     onCancelSafety = controller::cancelPendingSafetyAction,
                     onDismissError = controller::dismissErrorBanner,
@@ -180,8 +215,17 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::controller.isInitialized) {
+            controller.attachActivity(this)
             controller.refreshPermissions()
         }
+    }
+
+    override fun onDestroy() {
+        if (::controller.isInitialized) {
+            controller.setSystemVoiceFallbackHandler(null)
+            controller.attachActivity(null)
+        }
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -24,17 +26,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.model.CursorState
 import com.example.model.MarkKind
 import com.example.model.OverlayMark
 import com.example.model.OverlayPalette
 import com.example.ui.theme.AmberAct
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.ObsidianSolid
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -44,9 +52,10 @@ import kotlin.math.sin
 fun AnnotationOverlayCanvas(
     marks: List<OverlayMark>,
     palette: OverlayPalette,
+    cursor: CursorState = CursorState(),
     modifier: Modifier = Modifier,
 ) {
-    if (marks.isEmpty()) return
+    if (marks.isEmpty() && !cursor.visible) return
 
     val defaultAccent = Color(palette.accentHex)
     val noteBg = Color(palette.backgroundHex)
@@ -61,6 +70,23 @@ fun AnnotationOverlayCanvas(
             repeatMode = RepeatMode.Restart,
         ),
         label = "pulse_ring",
+    )
+
+    // Smooth gliding AI mouse cursor position (normalized 0..1000)
+    val animatedCursorX by animateFloatAsState(
+        targetValue = cursor.x.toFloat().coerceIn(0f, 1000f),
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "cursor_x",
+    )
+    val animatedCursorY by animateFloatAsState(
+        targetValue = cursor.y.toFloat().coerceIn(0f, 1000f),
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "cursor_y",
+    )
+    val cursorClickScale by animateFloatAsState(
+        targetValue = if (cursor.isClicking) 0.80f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "cursor_scale",
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -203,8 +229,8 @@ fun AnnotationOverlayCanvas(
                 modifier = Modifier
                     .offset { IntOffset(offsetX, offsetY) }
                     .widthIn(max = 220.dp)
-                    .background(noteBg, RoundedCornerShape(14.dp))
-                    .border(1.dp, defaultAccent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .background(noteBg.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
+                    .border(1.dp, defaultAccent.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Text(
@@ -212,6 +238,85 @@ fun AnnotationOverlayCanvas(
                     style = MaterialTheme.typography.bodyMedium,
                     color = noteText,
                 )
+            }
+        }
+
+        // Animated Skydive AI Mouse Cursor Arrow
+        if (cursor.visible) {
+            val cursorPxX = ((animatedCursorX / 1000f) * wPx).roundToInt().coerceIn(4, (wPx - 20).roundToInt().coerceAtLeast(4))
+            val cursorPxY = ((animatedCursorY / 1000f) * hPx).roundToInt().coerceIn(4, (hPx - 20).roundToInt().coerceAtLeast(4))
+            val cursorAccent = if (cursor.isClicking) AmberAct else defaultAccent
+
+            // Crisp pointer arrow whose tip sits right at (cursorPxX, cursorPxY)
+            Canvas(
+                modifier = Modifier
+                    .offset { IntOffset(cursorPxX - 12, cursorPxY - 12) }
+                    .size(44.dp)
+                    .graphicsLayer {
+                        scaleX = cursorClickScale
+                        scaleY = cursorClickScale
+                    }
+            ) {
+                val tip = Offset(12f, 12f)
+                // Soft glowing halo at cursor tip
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(cursorAccent.copy(alpha = if (cursor.isClicking) 0.72f else 0.42f), Color.Transparent),
+                        center = tip,
+                        radius = if (cursor.isClicking) 38f else 28f,
+                    ),
+                    radius = if (cursor.isClicking) 38f else 28f,
+                    center = tip,
+                )
+
+                val arrowPath = Path().apply {
+                    moveTo(tip.x, tip.y)
+                    lineTo(tip.x + 2f, tip.y + 62f)
+                    lineTo(tip.x + 19f, tip.y + 47f)
+                    lineTo(tip.x + 32f, tip.y + 72f)
+                    lineTo(tip.x + 43f, tip.y + 66f)
+                    lineTo(tip.x + 30f, tip.y + 41f)
+                    lineTo(tip.x + 52f, tip.y + 40f)
+                    close()
+                }
+                // Drop shadow silhouette for crisp contrast over any app background
+                drawPath(
+                    path = arrowPath,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    style = Stroke(width = 8f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+                )
+                // Luminous white cursor body
+                drawPath(
+                    path = arrowPath,
+                    color = Color.White,
+                )
+                // Accent edge outline
+                drawPath(
+                    path = arrowPath,
+                    color = cursorAccent,
+                    style = Stroke(width = 3.5f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+                )
+            }
+
+            // Compact floating label badge next to cursor tail
+            if (cursor.label.isNotBlank()) {
+                val badgeX = (cursorPxX + 26).coerceIn(12, (wPx - 240).roundToInt().coerceAtLeast(12))
+                val badgeY = (cursorPxY + 28).coerceIn(12, (hPx - 80).roundToInt().coerceAtLeast(12))
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(badgeX, badgeY) }
+                        .widthIn(max = 180.dp)
+                        .background(ObsidianSolid.copy(alpha = 0.94f), RoundedCornerShape(999.dp))
+                        .border(1.dp, cursorAccent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = cursor.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkPrimary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

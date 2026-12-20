@@ -3,7 +3,7 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 val VoidBlack = Color(0xFF060912)
-val ObsidianGlass = Color(0xE60B0F19)
+val ObsidianGlass = Color(0xF20B0F19)
 val ObsidianSolid = Color(0xFF0B0F19)
 val ObsidianElevated = Color(0xFF131929)
 val ObsidianBorder = Color(0x1FFFFFFF)

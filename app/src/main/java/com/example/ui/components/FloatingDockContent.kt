@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
@@ -75,9 +76,12 @@ import com.example.ui.theme.IndigoPulse
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.ObsidianBorder
+import com.example.ui.theme.ObsidianBorderStrong
 import com.example.ui.theme.ObsidianElevated
-import com.example.ui.theme.ObsidianGlass
 import java.util.Locale
+
+private val DockSurfaceColor = Color(0xF50B0F19)
+private val DockInputBgColor = Color(0xFF131A2B)
 
 @Composable
 fun FloatingDockContent(
@@ -91,6 +95,7 @@ fun FloatingDockContent(
     onOpenSettings: () -> Unit,
     onStartStop: () -> Unit,
     onCloseDock: () -> Unit,
+    onToggleCursor: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var draftText by rememberSaveable { mutableStateOf("") }
@@ -102,7 +107,7 @@ fun FloatingDockContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Non-blocking toast pill (429 fallback, touch yield, idle guard)
+        // Non-blocking toast pill
         AnimatedVisibility(
             visible = !state.toastMessage.isNullOrBlank(),
             enter = fadeIn() + expandVertically(),
@@ -110,8 +115,8 @@ fun FloatingDockContent(
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = ObsidianElevated,
-                modifier = Modifier.border(1.dp, CyanPulse.copy(alpha = 0.45f), RoundedCornerShape(999.dp)),
+                color = Color(0xF5131A2B),
+                modifier = Modifier.border(1.dp, CyanPulse.copy(alpha = 0.55f), RoundedCornerShape(999.dp)),
             ) {
                 Text(
                     text = state.toastMessage.orEmpty(),
@@ -132,10 +137,10 @@ fun FloatingDockContent(
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = ObsidianGlass,
+                color = DockSurfaceColor,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(22.dp)),
+                    .border(1.dp, ObsidianBorderStrong, RoundedCornerShape(22.dp)),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
@@ -164,7 +169,7 @@ fun FloatingDockContent(
                         )
                     } else {
                         LazyColumn(
-                            modifier = Modifier.heightIn(max = 180.dp),
+                            modifier = Modifier.heightIn(max = 170.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             items(state.timeline.take(12), key = { it.id }) { entry ->
@@ -176,7 +181,7 @@ fun FloatingDockContent(
             }
         }
 
-        // Expandable Inline Text Composer
+        // Solid, razor-sharp Inline Text Composer
         AnimatedVisibility(
             visible = state.isTextInputExpanded || state.liveTranscript.isNotBlank(),
             enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
@@ -184,10 +189,11 @@ fun FloatingDockContent(
         ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = ObsidianGlass,
+                color = DockSurfaceColor,
+                shadowElevation = 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(20.dp)),
+                    .border(1.dp, ObsidianBorderStrong, RoundedCornerShape(20.dp)),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (state.liveTranscript.isNotBlank()) {
@@ -211,6 +217,8 @@ fun FloatingDockContent(
                                     text = if (state.mode == AgentMode.ACT) "Tell Opendive what to do…" else "Ask what to highlight…",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = InkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             singleLine = true,
@@ -223,8 +231,10 @@ fun FloatingDockContent(
                                 }
                             }),
                             colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = DockInputBgColor,
+                                unfocusedContainerColor = DockInputBgColor,
                                 focusedBorderColor = CyanPulse,
-                                unfocusedBorderColor = ObsidianBorder,
+                                unfocusedBorderColor = ObsidianBorderStrong,
                                 cursorColor = CyanPulse,
                             ),
                             shape = RoundedCornerShape(14.dp),
@@ -258,34 +268,35 @@ fun FloatingDockContent(
             }
         }
 
-        // Main Frosted-Glass Pill Dock
+        // Main Opaque Obsidian Glass Pill Dock (Zero bleed-through, zero horizontal clipping)
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = ObsidianGlass,
+            color = DockSurfaceColor,
+            shadowElevation = 18.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = 18.dp,
+                    elevation = 16.dp,
                     shape = RoundedCornerShape(24.dp),
                     ambientColor = CyanPulse.copy(alpha = 0.25f),
                     spotColor = IndigoPulse.copy(alpha = 0.30f),
                 )
-                .border(1.dp, ObsidianBorder, RoundedCornerShape(24.dp)),
+                .border(1.dp, ObsidianBorderStrong, RoundedCornerShape(24.dp)),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // Row 1: Orb + Status + Model/Timer Pill + Close
+                // Row 1: Orb + Status + Model/Timer + Start/Stop + Hide
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     VoiceOrb(
                         orbState = state.orbState,
                         rmsLevel = state.micRmsLevel,
-                        size = 40.dp,
+                        size = 38.dp,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clickable(onClick = onToggleMic),
@@ -299,45 +310,47 @@ fun FloatingDockContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = state.activeModelBadge,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = CyanPulse,
+                                maxLines = 1,
                             )
                             Text(
                                 text = "· ${formatDuration(state.elapsedSeconds)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = InkSecondary,
+                                maxLines = 1,
                             )
                         }
                     }
-                    // Start / Stop Pill Button
+
                     val startStopColor by animateColorAsState(
                         if (state.isRunning) CrimsonAlert else CyanPulse,
                         label = "start_stop_color"
                     )
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = startStopColor,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onStartStop)
                             .testTag("dock_start_stop_button"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(
                                 imageVector = if (state.isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                 contentDescription = null,
                                 tint = if (state.isRunning) InkPrimary else Color(0xFF060912),
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                             Text(
                                 text = if (state.isRunning) "Stop" else "Start",
@@ -354,12 +367,12 @@ fun FloatingDockContent(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.cd_close_dock),
                             tint = InkSecondary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
 
-                // Row 2: Segmented Mode Pill + Compact Action Icons
+                // Row 2: Compact Mode Pill + All 5 Controls Fit Comfortably On Every Phone
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -371,8 +384,9 @@ fun FloatingDockContent(
                     )
 
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
                         IconButton(
                             onClick = onToggleMic,
@@ -397,13 +411,17 @@ fun FloatingDockContent(
                             )
                         }
                         IconButton(
-                            onClick = onClearMarks,
-                            modifier = Modifier.testTag("dock_clear_marks_button"),
+                            onClick = if (state.overlayMarks.isNotEmpty()) onClearMarks else onToggleCursor,
+                            modifier = Modifier.testTag("dock_cursor_clear_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.LayersClear,
-                                contentDescription = stringResource(R.string.cd_clear_marks),
-                                tint = if (state.overlayMarks.isNotEmpty()) EmeraldTeach else InkSecondary,
+                                imageVector = if (state.overlayMarks.isNotEmpty()) Icons.Rounded.LayersClear else Icons.Rounded.NearMe,
+                                contentDescription = if (state.overlayMarks.isNotEmpty()) stringResource(R.string.cd_clear_marks) else "Toggle mouse cursor",
+                                tint = when {
+                                    state.overlayMarks.isNotEmpty() -> EmeraldTeach
+                                    state.cursor.visible -> CyanPulse
+                                    else -> InkSecondary
+                                },
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -444,8 +462,8 @@ fun ModeSegmentedPill(
 ) {
     Row(
         modifier = modifier
-            .background(ObsidianElevated, RoundedCornerShape(14.dp))
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+            .background(ObsidianElevated, RoundedCornerShape(12.dp))
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -455,27 +473,28 @@ fun ModeSegmentedPill(
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (active) accent.copy(alpha = 0.22f) else Color.Transparent)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (active) accent.copy(alpha = 0.24f) else Color.Transparent)
                     .clickable { onSelect(mode) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 8.dp, vertical = 7.dp)
                     .testTag("mode_pill_${mode.name.lowercase()}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Icon(
                         imageVector = if (mode == AgentMode.ACT) Icons.Rounded.TouchApp else Icons.Rounded.AutoAwesome,
                         contentDescription = null,
                         tint = if (active) accent else InkSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                     Text(
                         text = mode.label,
                         style = MaterialTheme.typography.labelLarge,
                         color = if (active) accent else InkSecondary,
+                        maxLines = 1,
                     )
                 }
             }
@@ -494,7 +513,7 @@ fun TimelinePillRow(entry: TimelineEntry, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(ObsidianElevated.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+            .background(ObsidianElevated.copy(alpha = 0.94f), RoundedCornerShape(12.dp))
             .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,

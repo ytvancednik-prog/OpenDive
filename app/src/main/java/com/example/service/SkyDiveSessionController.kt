@@ -14,9 +14,11 @@ import androidx.core.content.ContextCompat
 import com.example.ai.SkyDiveAiClient
 import com.example.core.SafetyGuard
 import com.example.data.SettingsRepository
+import com.example.ensureFirebaseInitialized
 import com.example.model.AgentMode
 import com.example.model.AppSettings
 import com.example.model.ConnectionTestState
+import com.example.model.CursorState
 import com.example.model.MarkKind
 import com.example.model.OrbState
 import com.example.model.OverlayMark
@@ -50,7 +52,7 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settingsRepo = SettingsRepository(appContext)
-    private val aiClient = SkyDiveAiClient()
+    private val aiClient = SkyDiveAiClient(appContext)
     val captureManager = ScreenCaptureManager(appContext)
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
@@ -69,6 +71,8 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
     private var toastDismissJob: Job? = null
     private var lastActivityAtMs: Long = System.currentTimeMillis()
     private var lastEscapePressAtMs: Long = 0L
+
+    private var systemVoiceFallbackHandler: (() -> Unit)? = null
 
     private val voiceIo = VoiceIoManager(
         context = appContext,
@@ -97,10 +101,36 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
         },
         onError = { msg ->
             showToast(msg)
+        },
+        onRequestSystemVoiceDialog = {
+            val handler = systemVoiceFallbackHandler
+            if (handler != null) {
+                handler()
+            } else {
+                showToast("Voice service busy — type your command below")
+                _state.update { it.copy(isTextInputExpanded = true) }
+            }
         }
     )
 
+    fun attachActivity(activity: android.app.Activity?) {
+        voiceIo.attachActivity(activity)
+    }
+
+    fun setSystemVoiceFallbackHandler(handler: (() -> Unit)?) {
+        systemVoiceFallbackHandler = handler
+    }
+
+    fun handleSystemVoiceResult(transcript: String) {
+        val clean = transcript.trim()
+        if (clean.isNotEmpty()) {
+            _state.update { it.copy(liveTranscript = "", isMicListening = false) }
+            submitPrompt(clean)
+        }
+    }
+
     init {
+        ensureFirebaseInitialized(appContext)
         SkyDiveAccessibilityService.onHumanInteraction = {
             if (_state.value.isRunning && settings.value.humanTouchPriority) {
                 scope.launch {
@@ -275,8 +305,18 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
         }
     }
 
+    fun toggleCursor() {
+        val curr = _state.value.cursor
+        if (curr.visible) {
+            _state.update { it.copy(cursor = curr.copy(visible = false, isClicking = false)) }
+            showToast("AI mouse arrow hidden")
+        } else {
+            triggerSandboxDemo("cursor")
+        }
+    }
+
     fun clearMarks() {
-        _state.update { it.copy(overlayMarks = emptyList()) }
+        _state.update { it.copy(overlayMarks = emptyList(), cursor = it.cursor.copy(visible = false, isClicking = false)) }
         addTimeline("Cleared on-screen marks")
     }
 
@@ -346,9 +386,29 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
                 val existingMarks = if (decision.clearMarks) emptyList() else _state.value.overlayMarks
                 val combinedMarks = (existingMarks + decision.marks).takeLast(12)
 
+                val primaryMark = combinedMarks.firstOrNull()
+                val nextCursor = when {
+                    mode == AgentMode.ACT && decision.action.type != PlannedActionType.NONE -> CursorState(
+                        visible = true,
+                        x = decision.action.x,
+                        y = decision.action.y,
+                        label = decision.action.targetLabel.ifBlank { decision.stepTitle },
+                        isClicking = false,
+                    )
+                    primaryMark != null -> CursorState(
+                        visible = true,
+                        x = primaryMark.x,
+                        y = primaryMark.y,
+                        label = decision.stepTitle,
+                        isClicking = false,
+                    )
+                    else -> _state.value.cursor
+                }
+
                 _state.update {
                     it.copy(
                         overlayMarks = combinedMarks,
+                        cursor = nextCursor,
                         lastNarration = decision.narration,
                         activeModelBadge = if (decision.usedFallback) "3.5-Lite" else currentSettings.model.badge,
                         statusLine = decision.stepTitle,
@@ -432,7 +492,22 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
             createdAtMs = System.currentTimeMillis(),
             expiresAtMs = System.currentTimeMillis() + 1_800L,
         )
-        _state.update { it.copy(overlayMarks = (it.overlayMarks + ripple).takeLast(14)) }
+        _state.update {
+            it.copy(
+                cursor = CursorState(
+                    visible = true,
+                    x = action.x,
+                    y = action.y,
+                    label = action.targetLabel.ifBlank { "Acting" },
+                    isClicking = true,
+                ),
+                overlayMarks = (it.overlayMarks + ripple).takeLast(14),
+            )
+        }
+        scope.launch {
+            delay(360L)
+            _state.update { it.copy(cursor = it.cursor.copy(isClicking = false)) }
+        }
         startMarkPruner()
 
         val accessibility = SkyDiveAccessibilityService.instance
@@ -456,10 +531,46 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
     fun triggerSandboxDemo(kind: String) {
         val now = System.currentTimeMillis()
         when (kind) {
+            "cursor" -> {
+                _state.update {
+                    it.copy(
+                        cursor = CursorState(visible = true, x = 220, y = 260, label = "Pointing…", isClicking = false),
+                        statusLine = "AI Mouse Arrow active",
+                    )
+                }
+                scope.launch {
+                    delay(480L)
+                    _state.update {
+                        it.copy(
+                            cursor = CursorState(visible = true, x = 500, y = 340, label = "Export Report", isClicking = false)
+                        )
+                    }
+                    delay(620L)
+                    _state.update {
+                        it.copy(
+                            cursor = CursorState(visible = true, x = 500, y = 340, label = "Tap!", isClicking = true),
+                            overlayMarks = (it.overlayMarks + OverlayMark(
+                                kind = MarkKind.ACTION_RIPPLE,
+                                x = 500, y = 340,
+                                createdAtMs = System.currentTimeMillis(),
+                                expiresAtMs = System.currentTimeMillis() + 1_600L,
+                            )).takeLast(12),
+                        )
+                    }
+                    startMarkPruner()
+                    delay(350L)
+                    _state.update {
+                        it.copy(cursor = it.cursor.copy(isClicking = false, label = "Ready"))
+                    }
+                }
+                addTimeline("Cursor preview: Glided to Export", "Mouse arrow active")
+            }
+
             "teach" -> {
                 setMode(AgentMode.TEACH)
                 _state.update {
                     it.copy(
+                        cursor = CursorState(visible = true, x = 440, y = 320, label = "Look here", isClicking = false),
                         overlayMarks = listOf(
                             OverlayMark(
                                 kind = MarkKind.HIGHLIGHT_BOX,
@@ -485,7 +596,7 @@ class SkyDiveSessionController private constructor(private val appContext: Conte
                     )
                 }
                 startMarkPruner()
-                addTimeline("Teach preview: Highlighted Export", "Box + arrow + note")
+                addTimeline("Teach preview: Highlighted Export", "Cursor + box + arrow + note")
             }
 
             "safety" -> {

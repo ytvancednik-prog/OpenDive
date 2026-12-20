@@ -233,6 +233,14 @@ sealed interface ConnectionTestState {
     data class Failed(val message: String) : ConnectionTestState
 }
 
+data class CursorState(
+    val visible: Boolean = false,
+    val x: Int = 500,
+    val y: Int = 420,
+    val label: String = "",
+    val isClicking: Boolean = false,
+)
+
 data class SessionUiState(
     val isRunning: Boolean = false,
     val isDockVisible: Boolean = false,
@@ -252,6 +260,7 @@ data class SessionUiState(
     val toastMessage: String? = null,
     val timeline: List<TimelineEntry> = emptyList(),
     val overlayMarks: List<OverlayMark> = emptyList(),
+    val cursor: CursorState = CursorState(),
     val pendingSafety: SafetyRequest? = null,
     val permissions: PermissionStatus = PermissionStatus(),
     val connectionTest: ConnectionTestState = ConnectionTestState.Idle,

@@ -114,6 +114,7 @@ fun CockpitScreen(
     onRequestAccessibilityPermission: () -> Unit,
     onRequestScreenCapture: () -> Unit,
     onTriggerSandboxDemo: (String) -> Unit,
+    onToggleCursor: () -> Unit,
     onAllowSafety: () -> Unit,
     onCancelSafety: () -> Unit,
     onDismissError: () -> Unit,
@@ -263,6 +264,7 @@ fun CockpitScreen(
                 onOpenSettings = onOpenSettings,
                 onStartStop = onStartStopSession,
                 onCloseDock = onStartStopSession,
+                onToggleCursor = onToggleCursor,
             )
         }
 
@@ -692,8 +694,19 @@ private fun InteractiveSandboxCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         OutlinedButton(
+                            onClick = { onTriggerDemo("cursor") },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("sandbox_cursor_demo_button"),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("Cursor", color = CyanPulse, maxLines = 1)
+                        }
+                        OutlinedButton(
                             onClick = { onTriggerDemo("teach") },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -701,12 +714,12 @@ private fun InteractiveSandboxCard(
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EmeraldTeach, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("Preview Teach", color = EmeraldTeach, maxLines = 1)
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Teach", color = EmeraldTeach, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { onTriggerDemo("safety") },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -714,16 +727,17 @@ private fun InteractiveSandboxCard(
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Icon(Icons.Rounded.Shield, contentDescription = null, tint = CrimsonAlert, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("Test Safety", color = CrimsonAlert, maxLines = 1)
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Safety", color = CrimsonAlert, maxLines = 1)
                         }
                     }
                 }
 
-                // Live shared AnnotationOverlayCanvas
+                // Live shared AnnotationOverlayCanvas with animated AI Mouse Cursor Arrow
                 AnnotationOverlayCanvas(
                     marks = state.overlayMarks,
                     palette = settings.overlayPalette,
+                    cursor = state.cursor,
                 )
             }
         }

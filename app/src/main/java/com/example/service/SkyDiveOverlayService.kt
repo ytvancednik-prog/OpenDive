@@ -80,6 +80,7 @@ class SkyDiveOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        com.example.ensureFirebaseInitialized(this)
         controller = SkyDiveSessionController.getInstance(this)
         createNotificationChannel()
         observeSafetyOverlay()
@@ -219,6 +220,7 @@ class SkyDiveOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                     AnnotationOverlayCanvas(
                         marks = state.overlayMarks,
                         palette = settings.overlayPalette,
+                        cursor = state.cursor,
                     )
                 }
             }
@@ -270,6 +272,7 @@ class SkyDiveOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                                 controller.setDockVisible(false)
                                 stopSelf()
                             },
+                            onToggleCursor = controller::toggleCursor,
                         )
                     }
                 }
