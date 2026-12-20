@@ -21,31 +21,27 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate debug.keystore if missing
+      - name: Generate debug.keystore
         run: |
-          if [ ! -f "debug.keystore" ]; then
-            ALIAS=$(grep -oP 'keyAlias\s*=\s*"\K[^"]+' app/build.gradle.kts 2>/dev/null | head -n1)
-            SPASS=$(grep -oP 'storePassword\s*=\s*"\K[^"]+' app/build.gradle.kts 2>/dev/null | head -n1)
-            KPASS=$(grep -oP 'keyPassword\s*=\s*"\K[^"]+' app/build.gradle.kts 2>/dev/null | head -n1)
-            keytool -genkey -v -keystore debug.keystore \
-              -storepass "${SPASS:-android}" \
-              -alias "${ALIAS:-androiddebugkey}" \
-              -keypass "${KPASS:-android}" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          rm -f debug.keystore
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Build Debug APK
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug
-          else
-            gradle assembleDebug
-          fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: OpenDive-APK
           path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
