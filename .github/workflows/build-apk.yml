@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,9 +42,16 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenDive-APK
-          path: "**/build/outputs/apk/debug/*.apk"
-          if-no-files-found: error
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=$(find . -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+          cp "$APK" OpenDive.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest OpenDive.apk --clobber
+          else
+            gh release create latest OpenDive.apk \
+              --title "OpenDive Latest APK" \
+              --notes "Auto-built Android APK for OpenDive."
+          fi
